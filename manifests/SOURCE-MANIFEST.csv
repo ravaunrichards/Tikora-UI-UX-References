@@ -1,1 +1,3 @@
 source_repository,source_commit,source_path,destination_path,source_blob_sha,size_bytes,status
+Reference,d07c1e11cd1bc943c540655b63fde1be753c2fe6,"","sources/Reference",,,PINNED_SUBMODULE
+Temporary-Reference,f399e3daf1471cfe486de7c59041dee91a9ba835,"","sources/Temporary-Reference",,,PINNED_SUBMODULE
