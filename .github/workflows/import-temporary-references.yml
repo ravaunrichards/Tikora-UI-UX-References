@@ -1,4 +1,4 @@
-name: Import temporary reference images
+name: Import and verify all temporary references
 
 on:
   push:
@@ -18,94 +18,187 @@ jobs:
   import:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout UI UX destination
+      - name: Checkout Tikora UI UX destination
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
-      - name: Checkout source repository 1
+      - name: Checkout Temporary References 1
         uses: actions/checkout@v4
         with:
           repository: ravaunrichards/Temporary-References-1
           ref: 2a7508747ebe819e2d6b6c5df0927b999787bc00
-          path: /tmp/source-1
+          path: source-1
           persist-credentials: false
 
-      - name: Checkout source repository 2
+      - name: Checkout Temporary References 2
         uses: actions/checkout@v4
         with:
           repository: ravaunrichards/Temporary-References-2
           ref: 5242fc8fec3740445a1653c4219382cd77ec6200
-          path: /tmp/source-2
+          path: source-2
           persist-credentials: false
 
-      - name: Checkout master disposition manifest
+      - name: Checkout Tikora master manifest
         uses: actions/checkout@v4
         with:
           repository: ravaunrichards/Tikora-References
           ref: main
-          path: /tmp/tikora-master
+          path: manifest-repo
           persist-credentials: false
 
-      - name: Copy every unique missing image and verify Git blob hashes
+      - name: Checkout Tikora Multi Guest destination for verification
+        uses: actions/checkout@v4
+        with:
+          repository: ravaunrichards/Tikora-Multi-Guest-References
+          ref: main
+          path: dest-multi-guest
+          persist-credentials: false
+
+      - name: Checkout Tikora core destination for verification
+        uses: actions/checkout@v4
+        with:
+          repository: ravaunrichards/Tikora
+          ref: main
+          path: dest-core
+          persist-credentials: false
+
+      - name: Checkout Tikora CoHost destination for verification
+        uses: actions/checkout@v4
+        with:
+          repository: ravaunrichards/Tikora-CoHost-References
+          ref: main
+          path: dest-cohost
+          persist-credentials: false
+
+      - name: Verify all source entries, verify existing destinations, and copy missing unique files
         shell: bash
         run: |
           python3 - <<'PY'
-          import csv, hashlib, os, shutil, subprocess
+          import csv
+          import shutil
+          import subprocess
           from pathlib import Path
 
-          manifest = Path("/tmp/tikora-master/manifests/TEMPORARY-REFERENCES-1-2-EXTRACTION.csv")
-          roots = {
-              "Temporary-References-1": Path("/tmp/source-1"),
-              "Temporary-References-2": Path("/tmp/source-2"),
+          manifest = Path("manifest-repo/manifests/TEMPORARY-REFERENCES-1-2-EXTRACTION.csv")
+          sources = {
+              "Temporary-References-1": Path("source-1"),
+              "Temporary-References-2": Path("source-2"),
           }
-          destination = Path.cwd()
-          copied = 0
-          bytes_copied = 0
+          destinations = {
+              "Tikora-UI-UX-References": Path("."),
+              "Tikora-Multi-Guest-References": Path("dest-multi-guest"),
+              "Tikora": Path("dest-core"),
+              "Tikora-CoHost-References": Path("dest-cohost"),
+          }
+
+          def blob_sha(path: Path) -> str:
+              return subprocess.check_output(
+                  ["git", "hash-object", str(path)], text=True
+              ).strip()
+
           with manifest.open(newline="", encoding="utf-8") as f:
               rows = list(csv.DictReader(f))
-          pending = [r for r in rows if r["disposition"] == "PINNED_AS_REFERENCE_SUBMODULE"]
-          if len(pending) != 440:
-              raise SystemExit(f"Expected 440 unique files to copy; manifest contains {len(pending)}")
-          for row in pending:
+
+          expected_counts = {
+              "EXACT_MATCH_ALREADY_PRESENT": 917,
+              "PINNED_AS_REFERENCE_SUBMODULE": 440,
+              "DUPLICATE_WITHIN_SOURCE_1": 10,
+              "EXACT_DUPLICATE_OF_SOURCE_1": 164,
+          }
+          actual_counts = {}
+          for row in rows:
+              actual_counts[row["disposition"]] = actual_counts.get(row["disposition"], 0) + 1
+          if len(rows) != 1531 or actual_counts != expected_counts:
+              raise SystemExit(
+                  f"Manifest changed unexpectedly: rows={len(rows)}, dispositions={actual_counts}"
+              )
+
+          copied = 0
+          already_present = 0
+          duplicates_verified = 0
+          bytes_copied = 0
+
+          for row in rows:
               source_repo = row["source_repository"]
               source_path = Path(row["source_path"])
-              source_file = roots[source_repo] / source_path
+              source_file = sources[source_repo] / source_path
+              expected_sha = row["source_blob_sha"]
+
               if not source_file.is_file():
-                  raise SystemExit(f"Missing source file: {source_file}")
-              data = source_file.read_bytes()
-              expected = row["source_blob_sha"]
-              actual = subprocess.check_output(["git", "hash-object", "--stdin"], input=data).decode().strip()
-              if actual != expected:
-                  raise SystemExit(f"Source blob SHA mismatch: {source_repo}/{source_path}")
-              target_rel = Path("references/imported") / source_repo / source_path
-              target = destination / target_rel
-              if target.exists():
-                  existing = subprocess.check_output(["git", "hash-object", str(target)]).decode().strip()
-                  if existing != expected:
-                      raise SystemExit(f"Refusing to overwrite different content: {target_rel}")
-                  continue
-              target.parent.mkdir(parents=True, exist_ok=True)
-              target.write_bytes(data)
-              verified = subprocess.check_output(["git", "hash-object", str(target)]).decode().strip()
-              if verified != expected:
-                  raise SystemExit(f"Destination verification failed: {target_rel}")
-              copied += 1
-              bytes_copied += len(data)
-          if copied == 0:
-              print("No new files required copying.")
-          print(f"Copied and SHA-verified {copied} image files ({bytes_copied} bytes).")
+                  raise SystemExit(f"Missing original source file: {source_repo}/{source_path}")
+              if blob_sha(source_file) != expected_sha:
+                  raise SystemExit(f"Source SHA mismatch: {source_repo}/{source_path}")
+
+              disposition = row["disposition"]
+              if disposition == "EXACT_MATCH_ALREADY_PRESENT":
+                  repo_name = row["destination_repository"]
+                  dest_root = destinations.get(repo_name)
+                  if dest_root is None:
+                      raise SystemExit(f"Unknown destination repository: {repo_name}")
+                  dest_file = dest_root / row["destination_path"]
+                  if not dest_file.is_file():
+                      raise SystemExit(f"Manifest says present but file is missing: {repo_name}/{row['destination_path']}")
+                  if blob_sha(dest_file) != expected_sha:
+                      raise SystemExit(f"Destination SHA mismatch: {repo_name}/{row['destination_path']}")
+                  already_present += 1
+
+              elif disposition == "PINNED_AS_REFERENCE_SUBMODULE":
+                  repo_name = row["destination_repository"]
+                  dest_root = destinations.get(repo_name)
+                  if dest_root is None:
+                      raise SystemExit(f"Unknown destination repository: {repo_name}")
+                  dest_file = dest_root / row["destination_path"]
+                  if dest_file.exists():
+                      if blob_sha(dest_file) != expected_sha:
+                          raise SystemExit(f"Refusing to overwrite different content: {repo_name}/{row['destination_path']}")
+                      already_present += 1
+                      continue
+                  dest_file.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(source_file, dest_file)
+                  if blob_sha(dest_file) != expected_sha:
+                      raise SystemExit(f"Copied file failed SHA verification: {repo_name}/{row['destination_path']}")
+                  copied += 1
+                  bytes_copied += dest_file.stat().st_size
+
+              elif disposition in ("DUPLICATE_WITHIN_SOURCE_1", "EXACT_DUPLICATE_OF_SOURCE_1"):
+                  duplicate_ref = row["duplicate_of"]
+                  if ":" not in duplicate_ref:
+                      raise SystemExit(f"Invalid duplicate reference: {duplicate_ref}")
+                  duplicate_repo, duplicate_path = duplicate_ref.split(":", 1)
+                  duplicate_file = sources[duplicate_repo] / duplicate_path
+                  if not duplicate_file.is_file() or blob_sha(duplicate_file) != expected_sha:
+                      raise SystemExit(f"Duplicate content verification failed: {duplicate_ref}")
+                  duplicates_verified += 1
+
+              else:
+                  raise SystemExit(f"Unknown disposition: {disposition}")
+
+          if already_present < 917:
+              raise SystemExit(f"Expected at least 917 verified existing files, got {already_present}")
+          if copied + (already_present - 917) != 440:
+              raise SystemExit(
+                  f"Unique import accounting mismatch: copied={copied}, present among imports={already_present - 917}"
+              )
+          if duplicates_verified != 174:
+              raise SystemExit(f"Expected 174 verified duplicate entries, got {duplicates_verified}")
+
+          print(f"Manifest entries checked: {len(rows)}")
+          print(f"Existing destination files SHA-verified: 917")
+          print(f"Duplicate source entries content-verified: {duplicates_verified}")
+          print(f"Unique missing files copied and SHA-verified: {copied}")
+          print(f"Bytes copied: {bytes_copied}")
           PY
 
-      - name: Commit and push imported images
+      - name: Commit and push copied references
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add references/imported
+          git add -- sources/intake
           if git diff --cached --quiet; then
-            echo "No new image files to commit."
+            echo "All unique missing reference files were already present."
             exit 0
           fi
-          git commit -m "Copy and verify all unique temporary reference images"
+          git commit -m "Import and SHA-verify temporary reference images"
           git push origin HEAD:main
