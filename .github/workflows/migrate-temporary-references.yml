@@ -1,0 +1,68 @@
+name: Migrate temporary Tikora visual references
+
+on:
+  push:
+    paths:
+      - ".github/workflows/migrate-temporary-references.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out permanent Tikora UI/UX references
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download temporary source and organize image references
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/ravaunrichards/Temporary-Reference-.git /tmp/tikora-temporary-reference
+          mkdir -p references/Tikora-UI-UX/Screenshots
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil, hashlib, csv
+          source = Path("/tmp/tikora-temporary-reference")
+          destination = Path("references/Tikora-UI-UX/Screenshots")
+          rows = []
+          allowed = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
+          for item in sorted(source.rglob("*")):
+              if not item.is_file() or item.suffix.lower() not in allowed:
+                  continue
+              rel = item.relative_to(source)
+              target = destination / rel
+              target.parent.mkdir(parents=True, exist_ok=True)
+              digest = hashlib.sha256(item.read_bytes()).hexdigest()
+              if target.exists():
+                  existing = hashlib.sha256(target.read_bytes()).hexdigest()
+                  if existing != digest:
+                      raise SystemExit(f"Destination collision with different content: {target}")
+              else:
+                  shutil.copy2(item, target)
+              rows.append((str(rel), str(target), digest, item.stat().st_size))
+          manifest = Path("manifests")
+          manifest.mkdir(parents=True, exist_ok=True)
+          with (manifest / "TEMPORARY-REFERENCE-IMAGE-MIGRATION.csv").open("w", newline="", encoding="utf-8") as f:
+              writer = csv.writer(f)
+              writer.writerow(["source_path", "permanent_path", "sha256", "size_bytes"])
+              writer.writerows(rows)
+          print(f"Verified and organized {len(rows)} image references.")
+          PY
+
+      - name: Commit migrated references to the permanent repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add references/Tikora-UI-UX/Screenshots manifests/TEMPORARY-REFERENCE-IMAGE-MIGRATION.csv
+          if git diff --cached --quiet; then
+            echo "No new files required."
+            exit 0
+          fi
+          git commit -m "Migrate and organize all temporary Tikora visual references"
+          git push origin HEAD:main
