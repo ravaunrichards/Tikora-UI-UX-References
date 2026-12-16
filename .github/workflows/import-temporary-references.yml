@@ -1,0 +1,111 @@
+name: Import temporary reference images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/import-temporary-references.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: temporary-reference-image-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout UI UX destination
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout source repository 1
+        uses: actions/checkout@v4
+        with:
+          repository: ravaunrichards/Temporary-References-1
+          ref: 2a7508747ebe819e2d6b6c5df0927b999787bc00
+          path: /tmp/source-1
+          persist-credentials: false
+
+      - name: Checkout source repository 2
+        uses: actions/checkout@v4
+        with:
+          repository: ravaunrichards/Temporary-References-2
+          ref: 5242fc8fec3740445a1653c4219382cd77ec6200
+          path: /tmp/source-2
+          persist-credentials: false
+
+      - name: Checkout master disposition manifest
+        uses: actions/checkout@v4
+        with:
+          repository: ravaunrichards/Tikora-References
+          ref: main
+          path: /tmp/tikora-master
+          persist-credentials: false
+
+      - name: Copy every unique missing image and verify Git blob hashes
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv, hashlib, os, shutil, subprocess
+          from pathlib import Path
+
+          manifest = Path("/tmp/tikora-master/manifests/TEMPORARY-REFERENCES-1-2-EXTRACTION.csv")
+          roots = {
+              "Temporary-References-1": Path("/tmp/source-1"),
+              "Temporary-References-2": Path("/tmp/source-2"),
+          }
+          destination = Path.cwd()
+          copied = 0
+          bytes_copied = 0
+          with manifest.open(newline="", encoding="utf-8") as f:
+              rows = list(csv.DictReader(f))
+          pending = [r for r in rows if r["disposition"] == "PINNED_AS_REFERENCE_SUBMODULE"]
+          if len(pending) != 440:
+              raise SystemExit(f"Expected 440 unique files to copy; manifest contains {len(pending)}")
+          for row in pending:
+              source_repo = row["source_repository"]
+              source_path = Path(row["source_path"])
+              source_file = roots[source_repo] / source_path
+              if not source_file.is_file():
+                  raise SystemExit(f"Missing source file: {source_file}")
+              data = source_file.read_bytes()
+              expected = row["source_blob_sha"]
+              actual = subprocess.check_output(["git", "hash-object", "--stdin"], input=data).decode().strip()
+              if actual != expected:
+                  raise SystemExit(f"Source blob SHA mismatch: {source_repo}/{source_path}")
+              target_rel = Path("references/imported") / source_repo / source_path
+              target = destination / target_rel
+              if target.exists():
+                  existing = subprocess.check_output(["git", "hash-object", str(target)]).decode().strip()
+                  if existing != expected:
+                      raise SystemExit(f"Refusing to overwrite different content: {target_rel}")
+                  continue
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_bytes(data)
+              verified = subprocess.check_output(["git", "hash-object", str(target)]).decode().strip()
+              if verified != expected:
+                  raise SystemExit(f"Destination verification failed: {target_rel}")
+              copied += 1
+              bytes_copied += len(data)
+          if copied == 0:
+              print("No new files required copying.")
+          print(f"Copied and SHA-verified {copied} image files ({bytes_copied} bytes).")
+          PY
+
+      - name: Commit and push imported images
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add references/imported
+          if git diff --cached --quiet; then
+            echo "No new image files to commit."
+            exit 0
+          fi
+          git commit -m "Copy and verify all unique temporary reference images"
+          git push origin HEAD:main
