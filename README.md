@@ -7,21 +7,15 @@ Central directory: https://github.com/ravaunrichards/Tikora-References
 
 Reference-only material. Preserve source attribution, pinned commit and original paths. Do not store secrets, credentials, customer data or unrelated projects.
 
-## Retrieve all pinned references
+## Retrieve permanent references
 
-Clone this repository with its pinned source collections:
-
-```bash
-git clone --recurse-submodules https://github.com/ravaunrichards/Tikora-UI-UX-References.git
-```
-
-If already cloned, initialize or refresh the pinned collections with:
+Clone this repository normally:
 
 ```bash
-git submodule update --init --recursive
+git clone https://github.com/ravaunrichards/Tikora-UI-UX-References.git
 ```
 
-See `manifests/SOURCE-MANIFEST.csv` for direct file migrations and pinned source commit records.
+No Git submodule initialization is required. The reference images are stored directly in this repository under `references/`, including the 440 unique files copied from Temporary-References-1/2 and verified against their original Git blob SHAs. See `manifests/SOURCE-MANIFEST.csv` for original source commit provenance, permanent destination paths and verification status.
 
 ## Consolidated visual reference collection
 
