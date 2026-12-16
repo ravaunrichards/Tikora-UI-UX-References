@@ -148,7 +148,11 @@ jobs:
                   dest_root = destinations.get(repo_name)
                   if dest_root is None:
                       raise SystemExit(f"Unknown destination repository: {repo_name}")
-                  dest_file = dest_root / row["destination_path"]
+                  if repo_name != "Tikora-UI-UX-References":
+                      raise SystemExit(f"Unexpected new-file destination: {repo_name}")
+                  # Keep physical files outside sources/intake/*, which are existing Git submodules.
+                  target_rel = Path("references/imported") / source_repo / source_path
+                  dest_file = dest_root / target_rel
                   if dest_file.exists():
                       if blob_sha(dest_file) != expected_sha:
                           raise SystemExit(f"Refusing to overwrite different content: {repo_name}/{row['destination_path']}")
@@ -195,7 +199,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- sources/intake
+          git add -- references/imported
           if git diff --cached --quiet; then
             echo "All unique missing reference files were already present."
             exit 0
