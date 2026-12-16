@@ -1,5 +1,5 @@
 source_repository,source_commit,source_path,destination_path,source_blob_sha,size_bytes,status
-Reference,d07c1e11cd1bc943c540655b63fde1be753c2fe6,"","sources/Reference",,,PINNED_SUBMODULE
+Reference,d07c1e11cd1bc943c540655b63fde1be753c2fe6,"","sources/Reference",,,PARTIAL_COPY_438_VERIFIED_81_UNAVAILABLE
 Temporary-Reference,f399e3daf1471cfe486de7c59041dee91a9ba835,"","https://github.com/ravaunrichards/Tikora-References/tree/main/Temporary-Reference",,,CENTRAL_ARCHIVE_REFERENCE
-Temporary-References-1,2a7508747ebe819e2d6b6c5df0927b999787bc00,"","sources/intake/Temporary-References-1",,,PINNED_SUBMODULE
-Temporary-References-2,5242fc8fec3740445a1653c4219382cd77ec6200,"","sources/intake/Temporary-References-2",,,PINNED_SUBMODULE
+Temporary-References-1,2a7508747ebe819e2d6b6c5df0927b999787bc00,"","references/imported/Temporary-References-1",,,COPIED_SHA_VERIFIED
+Temporary-References-2,5242fc8fec3740445a1653c4219382cd77ec6200,"","references/imported/Temporary-References-2",,,COPIED_SHA_VERIFIED
